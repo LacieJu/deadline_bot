@@ -35,7 +35,7 @@ def tach(text, now=None):
             day = dt.date(int(m[3] or now.year), int(m[2]), int(m[1]))
             if not m[3] and day < now.date(): day = day.replace(year=now.year + 1)
         elif m := tim(r"\b(\d+) ngay nua\b"): day = now.date() + dt.timedelta(int(m[1]))
-        elif m := tim(r"\b(hom nay|(?:sang|trua|chieu|toi|dem) nay|(?:ngay )?mai|ngay kia|mot)\b"):
+        elif m := tim(r"\b(hom nay|(?:sang|trua|chieu|toi|dem) (?:nay|mai)|(?:ngay )?mai|ngay kia|mot)\b"):
             day = now.date() + dt.timedelta(0 if m[1].endswith(" nay") else 2 if m[1] in ("ngay kia", "mot") else 1)
         elif m := tim(r"\b(?:thu ([2-7]|hai|ba|tu|nam|sau|bay)|chu nhat)( tuan sau)?\b"):
             wd = (int(m[1]) - 2 if m[1].isdigit() else {"hai":0, "ba":1, "tu":2, "nam":3, "sau":4, "bay":5}[m[1]]) if m[1] else 6

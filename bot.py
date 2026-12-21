@@ -1,4 +1,5 @@
-import hashlib, os, re, sqlite3, datetime as dt
+import hashlib, os, re, sqlite3, datetime as dt, time
+from functools import lru_cache
 from nlp import tach, bo_dau, bay_gio
 from train import huan_luyen
 from hoidap import HoiDap, DU_LIEU
@@ -16,6 +17,10 @@ Khi sửa, xóa hoặc đánh dấu hoàn thành, bạn nhớ kèm mã số củ
 HELP = "Chào bạn! Mình là DeadlineBot, giúp bạn ghi nhớ và theo dõi các hạn công việc.\n\n" + HUONG_DAN + "\n\nHôm nay bạn muốn mình hỗ trợ việc gì?"
 THU = ["thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật"]
 
+@lru_cache(maxsize=1)
+def hoi_dap_cache():
+    return HoiDap()
+
 class Bot:
     def __init__(self, db="deadline_v2.db", model=None, chu="", gemini=None):
         self.chu = chu
@@ -26,7 +31,7 @@ class Bot:
         self.db.execute("CREATE TABLE IF NOT EXISTS viec(id INTEGER PRIMARY KEY AUTOINCREMENT, ten TEXT, ngay TEXT, gio TEXT, uu_tien TEXT, xong INTEGER DEFAULT 0, chu TEXT)")
         self.db.execute("CREATE TABLE IF NOT EXISTS tk(ten TEXT PRIMARY KEY, muoi BLOB, mk BLOB)")
         self.nang_cap()
-        self.hoidap = HoiDap()
+        self.hoidap = hoi_dap_cache()
         self.model = model or huan_luyen()
 
     def nang_cap(self):
@@ -267,7 +272,7 @@ class Bot:
             "hoan_thanh":r"\b(?:hoan thanh|xong|done|da nop|tick)\b",
             "uu_tien":r"\b(?:uu tien|gap|khan|nang|ha)\b"
         }
-        if not (re.search(action_patterns[a],s) or pending.get("action")==a):
+        if not (re.search(action_patterns[a],s) or pending.get("action")==a or (a=="them" and self._implicit_create(s, c, tach(c)))):
             return "Bạn muốn xem thông tin hay thay đổi công việc? Bạn nói rõ giúp mình nhé."
         if re.search(r"\b(?:dung|khong duoc|khong muon|chua muon|khong can)\s+(?:xoa|sua|doi|tao|them|hoan thanh|danh dau)\b",s):
             return "Được rồi, mình sẽ không thay đổi công việc."
@@ -304,6 +309,72 @@ class Bot:
         self.context.pop("pending",None); self.context["last_ids"]=[i]
         return ("Mình đã đánh dấu hoàn thành!\n\n" if a=="hoan_thanh" else "Mình đã cập nhật công việc:\n\n")+self.hien(self.ds("so=?",(i,)))
 
+    @staticmethod
+    def _implicit_create(s, c, e):
+        """An imperative task plus a concrete date/time is a creation request."""
+        if not (e.get("ngay") or e.get("gio")) or not e.get("ten") or e.get("id"): return False
+        if c.rstrip().endswith("?") or re.search(r"\b(?:khong|chua|da|xong|khi nao|bao gio|bao nhieu|lam sao|the nao|co dung|phai khong|nhu the nao)\b",s): return False
+        return bool(re.match(r"(?:(?:minh|toi|tao|hom nay|ngay mai|mai|ngay kia|sang mai|toi mai|can|phai) )*(?:nop|lam|hoan thanh bai|doc|on|hoc|thi|hop|gui|dong|thanh toan|mua|don|di|chuan bi|viet|nhan|tra|gap|bai tap|bao cao|do an|bai lab|slide thuyet trinh|tieu luan)\b",s))
+
+    def _fast_write(self, c, now, pending):
+        """Return a local response for unambiguous commands, or None for Gemini."""
+        s=norm(c); e=tach(c,now)
+        if c.rstrip().endswith("?") or re.search(r"\b(?:lam sao|the nao|khi nao|bao gio|bao nhieu|huong dan|co dung|phai khong|co the|khong muon|khong can|dung|chua muon)\b",s):
+            return None
+        if re.search(r"\b(?:va sau do|sau do|roi them|va them|va xoa|va sua|va doi|va hoan thanh)\b",s):
+            return None
+        # Recognize simple create commands, including bare task verbs with dates.
+        explicit=bool(re.match(r"(?:(?:hay|giup minh|minh muon|toi muon|tao muon|ban hay) )*(?:them|tao|ghi|luu|note|nhac|dat lich|bo sung)\b",s))
+        implicit=self._implicit_create(s,c,e)
+        if re.search(r"\b(?:nhac truoc|nhac nho|sac nhac|lap lai|moi ngay|hang ngay|hang tuan|moi tuan)\b",s):
+            return None
+        if explicit and len(s.split())>22: return None
+        if explicit or implicit:
+            if e.get("loi"): return e["loi"]+" Bạn nhập lại thời gian nhé."
+            name=e.get("ten","")
+            # Strip extra create framing that older parser leaves in the title.
+            name=re.sub(r"(?i)^\s*(?:lại|lai|lịch|lich|note|bổ sung|bo sung|cần|can|phải|phai|muốn|muon)\b\s*", "",name).strip()
+            if implicit and not name: return None
+            self.context.pop("pending",None); self.dang_cho=None
+            p={"action":"them","name":name,"date":e.get("ngay",""),"time":e.get("gio",""),"priority":e.get("uu_tien","")}
+            # _execute_plan uses the same validation and SQL path as Gemini.
+            return self._execute_plan(p,c)
+
+        # Merge just the missing fields into a known creation; never call API for 'mai 20h'.
+        if pending.get("action")=="them" and not pending.get("confirm"):
+            if e.get("loi"): return e["loi"]+" Bạn nhập lại thời gian nhé."
+            if re.match(r"(?:xoa|sua|doi|cap nhat|hoan thanh|xong|tim|xem|danh sach)\b",s): return None
+            p=dict(pending)
+            if not p.get("name") and e.get("ten") and not re.search(r"\b(?:khong|chua|cam on)\b",s): p["name"]=e["ten"]
+            if not e.get("ten") or not pending.get("name"):
+                for a,b in (("date","ngay"),("time","gio"),("priority","uu_tien")):
+                    if e.get(b): p[a]=e[b]
+            if p!=pending:
+                self.dang_cho=None
+                return self._execute_plan(p,c)
+
+        # Keep explicit ID operations on-device; allow unambiguous previous-task references.
+        action=None
+        if re.match(r"(?:sua|doi|cap nhat|chuyen|lui|dieu chinh|gia han)\b",s): action="sua"
+        elif re.match(r"(?:xoa|huy|bo|go|delete)\b",s): action="xoa"
+        elif re.match(r"(?:hoan thanh|danh dau(?: da)? xong|done|xong)\b",s): action="hoan_thanh"
+        elif e.get("uu_tien") and re.search(r"\b(?:uu tien|nang|ha)\b",s): action="uu_tien"
+        if not action: return None
+        if e.get("loi"): return "Ngày hoặc giờ chưa hợp lệ. Bạn nhập lại giúp mình nhé."
+        i=e.get("id"); last=self.context.get("last_ids",[])
+        if not i and len(last)==1 and re.search(r"\b(?:viec do|cai do|viec nay|cai nay|viec ay|no)\b",s): i=last[0]
+        target=""
+        if not i:
+            names=[r[1] for r in self.ds() if norm(r[1]) and re.search(r"(?<![a-z0-9])"+re.escape(norm(r[1]))+r"(?![a-z0-9])",s)]
+            if len(names)!=1: return None
+            target=names[0]
+        if action=="sua" and not any(e.get(k) for k in ("ngay","gio","uu_tien")): return None
+        if action=="sua" and re.search(r"\bten\b",s): return None
+        if action=="uu_tien" and not e.get("uu_tien"): return None
+        self.dang_cho=None
+        p={"action":action,"task_id":i or 0,"target":target,"date":e.get("ngay",""),"time":e.get("gio",""),"priority":e.get("uu_tien","")}
+        return self._execute_plan(p,c)
+
     def tra_loi(self, c, history=()):
         self.last_engine="ML + luật"
         s=norm(c); now=bay_gio()
@@ -328,15 +399,25 @@ class Bot:
         if re.search(r"\b(?:va|roi|sau do)\s+(?:xoa|sua|them|tao|hoan thanh|danh dau|doi)\b",s) and re.search(r"\b(?:xoa|sua|them|tao|hoan thanh|danh dau|doi)\b",s.split(" va ")[0]):
             return "Bạn nhắn từng yêu cầu một giúp mình để tránh thay đổi nhầm công việc nhé."
         local=query_info(c,now,self.context.get("last_query"))
+        if pending.get("action")=="them" and not c.rstrip().endswith("?") and not re.search(r"\b(?:co|con|xem|tim|bao nhieu|viec nao|viec gi|deadline nao)\b",s):
+            e_pending=tach(c,now)
+            if not e_pending.get("ten") and (e_pending.get("ngay") or e_pending.get("gio") or e_pending.get("uu_tien")):
+                fast=self._fast_write(c,now,pending)
+                if fast is not None: return fast
         ml=self.ml_goi_y(c)
         # Obvious local filters need not consume a Gemini call; complex requests go through LLM.
-        if local is not None and not local.get("target") and not re.search(r"\b(?:va|hoac|nhung|tru|ngoai)\b",s):
+        if local is not None and not re.search(r"\b(?:va|hoac|nhung|tru|ngoai)\b",s):
             self.context.pop("pending",None); self.dang_cho=None
             return self.loc_viec(local)
         # Simple greetings are handled locally. Do not send credentials in prompts.
-        if s in ("hello","hi","xin chao","chao","alo","cam on","cam on ban","tam biet","bye"):
+        if s in ("hello","hi","xin chao","chao","alo"):
+            return "Chào bạn! Hôm nay bạn cần mình hỗ trợ công việc gì?"
+        if s in ("cam on","cam on ban","tam biet","bye"):
             return self._tra_loi_cu(c)
-        if self.gemini and self.gemini.enabled:
+        if local is None:
+            fast=self._fast_write(c,now,pending)
+            if fast is not None: return fast
+        if self.gemini and self.gemini.enabled and time.time() >= self.context.get("gemini_retry_after",0):
             plan=self.gemini.interpret(c,now,ml,history,self.context)
             if plan is not None:
                 self.last_engine="ML + Gemini"
@@ -350,6 +431,8 @@ class Bot:
                 self.dang_cho=None
                 return self._execute_plan(plan,c)
             self.last_engine="ML + luật (Gemini không khả dụng)"
+            # One failed API call should not delay the next few messages.
+            self.context["gemini_retry_after"]=time.time()+30
         if local is not None:
             self.context.pop("pending",None); self.dang_cho=None
             return self.loc_viec(local)
