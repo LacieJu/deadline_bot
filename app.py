@@ -99,19 +99,23 @@ khach = ss.user.startswith("khach:")
 bot = Bot(model=tai_mo_hinh(), chu=ss.user)
 loi_chao = "Xin chào, " + ("bạn đang dùng tài khoản khách" if khach else ss.user)
 st.markdown("""<style>
-.thanh {position:fixed;top:0;left:0;right:0;height:64px;z-index:999980;display:flex;flex-direction:column;justify-content:center;align-items:center;color:#fff;
-  background:linear-gradient(90deg,#6b2a78,#4338ca 55%,#0e7490);box-shadow:0 4px 16px rgba(0,0,0,.3)}
-.thanh b {font-size:1.45rem;line-height:1.3}
-.thanh span {font-size:.85rem;opacity:.9}
+.thanh {position:fixed;top:0;left:0;right:0;height:64px;z-index:999980;display:flex;align-items:center;gap:12px;padding:0 64px;
+  background:#1c1b22;color:#fff;border-bottom:1px solid rgba(255,255,255,.08);box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.thanh::after {content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:linear-gradient(90deg,#ec4899,#6366f1,#22d3ee)}
+.thanh img {width:40px;height:40px}
+.thanh b {display:block;font-size:1.2rem;line-height:1.25}
+.thanh span {display:block;font-size:.8rem;color:#a5b4c8}
 [data-testid="stHeader"] {background:transparent}
 [data-testid="stSidebar"] {top:64px;height:calc(100vh - 64px)}
 .block-container, [data-testid="stMainBlockContainer"] {padding-top:80px}
 [data-testid="stSidebarUserContent"] {padding-top:.5rem}
 </style>""", unsafe_allow_html=True)
-st.markdown(f'<div class="thanh"><b>DeadlineBot</b><span>{html.escape(loi_chao)}</span></div>', unsafe_allow_html=True)
+st.markdown(f'<div class="thanh"><img src="{AV_BOT}" alt=""><div><b>DeadlineBot</b><span>{html.escape(loi_chao)}</span></div></div>', unsafe_allow_html=True)
 if "chat" not in ss: ss.chat = [("assistant", HELP)]
 if c := st.chat_input("Nhập yêu cầu của bạn về công việc, deadline..."):
+    bot.dang_cho = ss.get("cho")
     ss.chat += [("user", c), ("assistant", bot.tra_loi(c))]
+    ss.cho = bot.dang_cho
 for vai, nd in ss.chat:
     ban = vai == "user"
     st.markdown(f'<div class="dong {"ban" if ban else ""}"><img class="av" src="{AV_BAN if ban else AV_BOT}" alt="{"Bạn" if ban else "DeadlineBot"}">'
