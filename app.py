@@ -80,6 +80,7 @@ def vao(user):
 if "user" not in ss:
     st.markdown("<style>.block-container, [data-testid='stMainBlockContainer'] {max-width:520px}</style>", unsafe_allow_html=True)
     tieu_de("Trợ lý quản lý công việc cá nhân", "Deadline để DeadlineBot nhớ, bạn chỉ việc làm")
+    st.caption("Khi trợ lý AI được cấu hình, nội dung chat liên quan có thể được gửi tới Google Gemini. Không nhập thông tin nhạy cảm.")
     for tab, che_do in zip(st.tabs(["Đăng nhập", "Đăng ký"]), ["Đăng nhập", "Đăng ký"]):
         with tab, st.form(che_do):
             ten = st.text_input("Tên đăng nhập", key=f"ten{che_do}").strip().lower()
@@ -104,14 +105,7 @@ def cau_hinh(key, default=""):
         return os.getenv(key, default)
 
 gemini = Gemini(cau_hinh("GEMINI_API_KEY"), cau_hinh("GEMINI_MODEL", DEFAULT_MODEL))
-with st.sidebar:
-    if gemini.enabled:
-        dung_ai = st.checkbox("Hỗ trợ Gemini", value=True, key="gemini_enabled",
-                              help="Gửi câu lệnh và tối đa 6 tin nhắn gần nhất tới Gemini để hiểu ngữ cảnh.")
-        st.caption("Khi bật Gemini, nội dung chat liên quan có thể được gửi tới Google. Không nhập thông tin nhạy cảm.")
-    else:
-        dung_ai = False
-        st.caption("Chế độ ML + luật (chưa cấu hình Gemini).")
+dung_ai = gemini.enabled  # Tự động bật khi cấu hình Gemini hợp lệ.
 bot = Bot(model=tai_mo_hinh(), chu=ss.user, gemini=gemini if dung_ai else None)
 bot.context = ss.get("context", {})
 loi_chao = "Xin chào, " + ("bạn đang dùng tài khoản khách" if khach else ss.user)
