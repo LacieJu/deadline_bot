@@ -5,9 +5,14 @@ from train import huan_luyen
 
 st.set_page_config(page_title="DeadlineBot", page_icon="⏰")
 st.markdown("""<style>
-.dau {background:linear-gradient(135deg,#4f46e5,#06b6d4);color:#fff;border-radius:18px;padding:26px 24px;text-align:center;margin-bottom:18px}
-.dau h1 {color:#fff;font-size:2rem;margin:0;padding:0}
-.dau p {margin:8px 0 0;opacity:.92}
+.dau {position:relative;overflow:hidden;text-align:center;color:#fff;border-radius:24px;padding:40px 24px 34px;margin-bottom:20px;
+  background:radial-gradient(circle at 12% 15%,rgba(236,72,153,.55),transparent 42%),radial-gradient(circle at 90% 90%,rgba(34,211,238,.6),transparent 45%),linear-gradient(135deg,#1e1b4b,#4338ca 55%,#0e7490);
+  border:1px solid rgba(255,255,255,.18);box-shadow:0 14px 36px rgba(67,56,202,.35)}
+.dau::before {content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.16) 1px,transparent 1.5px);background-size:18px 18px}
+.dau * {position:relative}
+.dau h1 {color:#fff;font-size:2.9rem;font-weight:800;letter-spacing:.5px;margin:0;padding:0;text-shadow:0 3px 14px rgba(0,0,0,.35)}
+.dau p {margin:8px 0 0;font-size:1.08rem;opacity:.93}
+.dau p i {display:inline-block;margin-top:10px;padding:8px 20px;border-radius:999px;font-style:normal;font-size:.95rem;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3)}
 [data-testid="stForm"] {border-radius:16px;padding:22px}
 .stButton button, [data-testid="stFormSubmitButton"] button {width:100%;border-radius:10px;font-weight:600}
 [data-testid="stFormSubmitButton"] button {background:#4f46e5;color:#fff;border:0}
