@@ -137,10 +137,6 @@ for vai, nd in ss.chat:
     st.markdown(f'<div class="dong {"ban" if ban else ""}"><img class="av" src="{AV_BAN if ban else AV_BOT}" alt="{"Bạn" if ban else "DeadlineBot"}">'
                 f'<div class="tin">{dinh_dang(nd, ban)}</div></div>', unsafe_allow_html=True)
 with st.sidebar:
-    if ss.get("engine"):
-        st.caption("Xử lý gần nhất: " + ss.engine)
-    if dung_ai and ss.get("gemini_error"):
-        st.caption("Gemini: " + ss.gemini_error + ". Đang dùng phương án dự phòng.")
     st.header("Công việc của bạn")
     rows = bot.ds()
     if not rows: st.caption("Chưa có công việc nào.")
