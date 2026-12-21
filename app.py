@@ -52,8 +52,8 @@ AV_BAN = anh('<circle cx="22" cy="22" r="22" fill="#7c5cf0"/><circle cx="22" cy=
 def dinh_dang(nd, ban):
     s = html.escape(nd)
     if not ban:
-        s = re.sub(r"(?m)^(Công việc số \d+: .*)$", r"<b>\1</b>", s)
-        s = re.sub(r"(?m)^(\s*)(Hạn|Mức ưu tiên|Tình trạng):", r"\1<b>\2:</b>", s)
+        s = re.sub(r"(?m)^(Công việc (?:cần làm|đã hoàn thành): .*)$", r"<b>\1</b>", s)
+        s = re.sub(r"(?m)^(\s*)(Mã số|Hạn|Mức ưu tiên|Tình trạng):", r"\1<b>\2:</b>", s)
         s = re.sub(r"(?m)^(\d\. )(Tạo deadline|Xem danh sách|Tra cứu deadline|Cập nhật|Đặt mức ưu tiên|Đánh dấu|Xóa công việc)", r"\1<b>\2</b>", s)
         s = re.sub(r"(DeadlineBot|mã số|ĐÃ QUÁ HẠN|Mình có thể giúp bạn:)", r"<b>\1</b>", s)
     return s.replace("\n", "<br>")
@@ -97,7 +97,18 @@ if "user" not in ss:
 
 khach = ss.user.startswith("khach:")
 bot = Bot(model=tai_mo_hinh(), chu=ss.user)
-tieu_de("Xin chào, " + ("bạn đang dùng tài khoản khách" if khach else ss.user))
+loi_chao = "Xin chào, " + ("bạn đang dùng tài khoản khách" if khach else ss.user)
+st.markdown("""<style>
+.thanh {position:fixed;top:0;left:0;right:0;height:64px;z-index:999980;display:flex;flex-direction:column;justify-content:center;align-items:center;color:#fff;
+  background:linear-gradient(90deg,#6b2a78,#4338ca 55%,#0e7490);box-shadow:0 4px 16px rgba(0,0,0,.3)}
+.thanh b {font-size:1.45rem;line-height:1.3}
+.thanh span {font-size:.85rem;opacity:.9}
+[data-testid="stHeader"] {background:transparent}
+[data-testid="stSidebar"] {top:64px;height:calc(100vh - 64px)}
+.block-container, [data-testid="stMainBlockContainer"] {padding-top:80px}
+[data-testid="stSidebarUserContent"] {padding-top:.5rem}
+</style>""", unsafe_allow_html=True)
+st.markdown(f'<div class="thanh"><b>DeadlineBot</b><span>{html.escape(loi_chao)}</span></div>', unsafe_allow_html=True)
 if "chat" not in ss: ss.chat = [("assistant", HELP)]
 if c := st.chat_input("Nhập yêu cầu của bạn về công việc, deadline..."):
     ss.chat += [("user", c), ("assistant", bot.tra_loi(c))]
@@ -113,9 +124,9 @@ with st.sidebar:
         st.markdown(the_viec(r), unsafe_allow_html=True)
         a, b = st.columns(2)
         if not r[5] and a.button("Hoàn thành", key=f"x{r[0]}"):
-            bot.chay("UPDATE viec SET xong=1 WHERE id=?", (r[0],)); st.rerun()
+            bot.xong_viec(r[0]); st.rerun()
         if b.button("Xóa", key=f"d{r[0]}"):
-            bot.chay("DELETE FROM viec WHERE id=?", (r[0],)); st.rerun()
+            bot.xoa_viec(r[0]); st.rerun()
     with st.container(key="thoat"):
         if st.button("Thoát tài khoản khách" if khach else "Đăng xuất"):
             if khach: bot.chay("DELETE FROM viec WHERE chu=?", (ss.user,))
