@@ -80,7 +80,6 @@ def vao(user):
 if "user" not in ss:
     st.markdown("<style>.block-container, [data-testid='stMainBlockContainer'] {max-width:520px}</style>", unsafe_allow_html=True)
     tieu_de("Trợ lý quản lý công việc cá nhân", "Deadline để DeadlineBot nhớ, bạn chỉ việc làm")
-    st.caption("Khi trợ lý AI được cấu hình, nội dung chat liên quan có thể được gửi tới Google Gemini. Không nhập thông tin nhạy cảm.")
     for tab, che_do in zip(st.tabs(["Đăng nhập", "Đăng ký"]), ["Đăng nhập", "Đăng ký"]):
         with tab, st.form(che_do):
             ten = st.text_input("Tên đăng nhập", key=f"ten{che_do}").strip().lower()
@@ -121,9 +120,20 @@ st.markdown("""<style>
 .block-container, [data-testid="stMainBlockContainer"] {padding-top:80px}
 [data-testid="stSidebarUserContent"] {padding-top:.5rem}
 </style>""", unsafe_allow_html=True)
-st.markdown(f'<div class="thanh"><img src="{AV_BOT}" alt=""><div><b>DeadlineBot</b><span>{html.escape(loi_chao)}</span></div></div>', unsafe_allow_html=True)
+st.markdown(f'<div class="thanh"><img src="{AV_BOT}" alt=""><div><b>DeadlineBot</b><span>{html.escape(loi_chao)}</span></div><details style="margin-left:auto;font-size:.78rem;position:relative"><summary style="cursor:pointer;color:#a5b4c8">Quyền riêng tư</summary><div style="position:absolute;right:0;top:24px;width:240px;max-width:75vw;background:#262630;color:#fff;padding:12px;border-radius:10px;box-shadow:0 6px 20px #15151566">Khi Gemini được cấu hình, câu chat liên quan có thể được gửi tới Google. Không nhập thông tin nhạy cảm.</div></details></div>', unsafe_allow_html=True)
 if "chat" not in ss: ss.chat = [("assistant", HELP)]
-if c := st.chat_input("Nhập yêu cầu của bạn về công việc, deadline..."):
+def tin_html(vai, nd):
+    ban = vai == "user"
+    return (f'<div class="dong {"ban" if ban else ""}"><img class="av" src="{AV_BAN if ban else AV_BOT}" alt="{"Bạn" if ban else "DeadlineBot"}">'
+            f'<div class="tin">{dinh_dang(nd, ban)}</div></div>')
+
+c = st.chat_input("Nhập yêu cầu của bạn về công việc, deadline...")
+# Render the conversation before waiting on any network request. One markdown block
+# for existing messages reduces per-message Streamlit element overhead.
+if ss.chat:
+    st.markdown("\n".join(tin_html(vai, nd) for vai, nd in ss.chat), unsafe_allow_html=True)
+if c:
+    st.markdown(tin_html("user",c), unsafe_allow_html=True)
     bot.dang_cho = ss.get("cho")
     with st.spinner("DeadlineBot đang xử lý..."):
         phan_hoi = bot.tra_loi(c, history=ss.chat)
@@ -132,10 +142,7 @@ if c := st.chat_input("Nhập yêu cầu của bạn về công việc, deadline
     ss.context = bot.context
     ss.engine = bot.last_engine
     ss.gemini_error = gemini.error
-for vai, nd in ss.chat:
-    ban = vai == "user"
-    st.markdown(f'<div class="dong {"ban" if ban else ""}"><img class="av" src="{AV_BAN if ban else AV_BOT}" alt="{"Bạn" if ban else "DeadlineBot"}">'
-                f'<div class="tin">{dinh_dang(nd, ban)}</div></div>', unsafe_allow_html=True)
+    st.markdown(tin_html("assistant",phan_hoi), unsafe_allow_html=True)
 with st.sidebar:
     st.header("Công việc của bạn")
     rows = bot.ds()

@@ -311,10 +311,17 @@ class Bot:
 
     @staticmethod
     def _implicit_create(s, c, e):
-        """An imperative task plus a concrete date/time is a creation request."""
-        if not (e.get("ngay") or e.get("gio")) or not e.get("ten") or e.get("id"): return False
-        if c.rstrip().endswith("?") or re.search(r"\b(?:khong|chua|da|xong|khi nao|bao gio|bao nhieu|lam sao|the nao|co dung|phai khong|nhu the nao)\b",s): return False
-        return bool(re.match(r"(?:(?:minh|toi|tao|hom nay|ngay mai|mai|ngay kia|sang mai|toi mai|can|phai) )*(?:nop|lam|hoan thanh bai|doc|on|hoc|thi|hop|gui|dong|thanh toan|mua|don|di|chuan bi|viet|nhan|tra|gap|bai tap|bao cao|do an|bai lab|slide thuyet trinh|tieu luan)\b",s))
+        """Recognize task statements by their extracted task phrase, not word order."""
+        name=norm(e.get("ten",""))
+        if not name or e.get("id"): return False
+        if c.rstrip().endswith("?") or re.search(r"\b(?:khong|chua|da|xong|khi nao|bao gio|bao nhieu|lam sao|the nao|co dung|phai khong|nhu the nao|viec gi|lam gi|gi can lam|deadline gi|viec nao|co phai)\b",s): return False
+        # Also guard against questions beginning with a query verb and against updates.
+        if re.match(r"(?:(?:hay|giup minh|minh|toi|tao) )*(?:xem|tim|tra cuu|kiem tra|xoa|huy|sua|doi|chuyen|lui|danh dau|hoan thanh viec)\b",s): return False
+        name=re.sub(r"^(?:(?:minh|toi|tao|can|phai|muon|se|co viec) )+","",name)
+        if e.get("ngay") or e.get("gio"):
+            return bool(re.match(r"(?:nop|lam|hoan thanh bai|doc|on|hoc|thi|hop|gui|dong|thanh toan|mua|don|di|chuan bi|viet|nhan|tra|gap|bai tap|bao cao|do an|bai lab|slide thuyet trinh|tieu luan|deadline|lich hop)\b",name))
+        # A bare imperative with a nonempty task can start a clarification.
+        return bool(re.match(r"(?:nop|lam|doc|on|hoc|hop|gui|dong|thanh toan|chuan bi|viet)\s+\S+",name))
 
     def _fast_write(self, c, now, pending):
         """Return a local response for unambiguous commands, or None for Gemini."""
@@ -329,11 +336,14 @@ class Bot:
         if re.search(r"\b(?:nhac truoc|nhac nho|sac nhac|lap lai|moi ngay|hang ngay|hang tuan|moi tuan)\b",s):
             return None
         if explicit and len(s.split())>22: return None
+        # If this is a reply to an empty-name prompt, keep the date/time already supplied.
+        if implicit and not explicit and pending.get("action")=="them" and not pending.get("name"):
+            implicit=False
         if explicit or implicit:
             if e.get("loi"): return e["loi"]+" Bạn nhập lại thời gian nhé."
             name=e.get("ten","")
             # Strip extra create framing that older parser leaves in the title.
-            name=re.sub(r"(?i)^\s*(?:lại|lai|lịch|lich|note|bổ sung|bo sung|cần|can|phải|phai|muốn|muon)\b\s*", "",name).strip()
+            name=re.sub(r"(?i)^\s*(?:(?:lại|lai|lịch|lich|note|bổ sung|bo sung|cần|can|phải|phai|muốn|muon|mình|minh|tôi|toi|tao|sẽ|se)\b\s*)+", "",name).strip()
             if implicit and not name: return None
             self.context.pop("pending",None); self.dang_cho=None
             p={"action":"them","name":name,"date":e.get("ngay",""),"time":e.get("gio",""),"priority":e.get("uu_tien","")}
@@ -404,6 +414,10 @@ class Bot:
             if not e_pending.get("ten") and (e_pending.get("ngay") or e_pending.get("gio") or e_pending.get("uu_tien")):
                 fast=self._fast_write(c,now,pending)
                 if fast is not None: return fast
+        e_now=tach(c,now)
+        if self._implicit_create(s,c,e_now) and not (local and re.search(r"\b(?:xem|tim|tra cuu|danh sach|bao nhieu|viec nao|viec gi|co .* khong)\b",s)):
+            fast=self._fast_write(c,now,pending)
+            if fast is not None: return fast
         ml=self.ml_goi_y(c)
         # Obvious local filters need not consume a Gemini call; complex requests go through LLM.
         if local is not None and not re.search(r"\b(?:va|hoac|nhung|tru|ngoai)\b",s):
@@ -414,6 +428,8 @@ class Bot:
             return "Chào bạn! Hôm nay bạn cần mình hỗ trợ công việc gì?"
         if s in ("cam on","cam on ban","tam biet","bye"):
             return self._tra_loi_cu(c)
+        if s in ("help","huong dan","huong dan su dung","ban lam duoc gi","ban co the lam gi","ban la ai"):
+            return HELP
         if local is None:
             fast=self._fast_write(c,now,pending)
             if fast is not None: return fast
