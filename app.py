@@ -1,7 +1,9 @@
-import html, uuid
+import base64, html, re, uuid
+import datetime as dt
 import streamlit as st
 from bot import Bot, HELP
 from train import huan_luyen
+from nlp import bay_gio
 
 st.set_page_config(page_title="DeadlineBot", page_icon="⏰")
 st.markdown("""<style>
@@ -17,6 +19,19 @@ st.markdown("""<style>
 [data-testid="stForm"] {border-radius:16px;padding:22px}
 .stButton button, [data-testid="stFormSubmitButton"] button {width:100%;border-radius:10px;font-weight:600}
 [data-testid="stFormSubmitButton"] button {background:#4f46e5;color:#fff;border:0}
+.block-container, [data-testid="stMainBlockContainer"] {padding-top:2.5rem}
+[data-testid="stSidebarHeader"] {height:2.5rem;padding-bottom:0;margin-bottom:0}
+[data-testid="stSidebarUserContent"] {padding-top:0;padding-bottom:5rem}
+.st-key-thoat {position:fixed;bottom:16px;left:20px;width:240px}
+.dong {display:flex;align-items:flex-start;gap:10px;margin:14px 0}
+.dong.ban {flex-direction:row-reverse}
+.av {width:44px;height:44px;flex:none;border-radius:50%}
+.tin {max-width:76%;padding:12px 16px;border-radius:14px;color:#111827;background:#c7e6ff}
+.ban .tin {background:#e5dcff}
+.the {background:rgba(127,127,127,.09);border-left:5px solid;border-radius:12px;padding:12px 14px;line-height:1.55}
+.the .ten {font-weight:700;font-size:1.02rem}
+.the .mo {opacity:.75;font-size:.88rem}
+.nhan {display:inline-block;margin:8px 6px 0 0;padding:2px 10px;border-radius:99px;font-size:.78rem;font-weight:600;color:#fff}
 </style>""", unsafe_allow_html=True)
 
 def tieu_de(phu, slogan=""):
@@ -26,6 +41,35 @@ def tieu_de(phu, slogan=""):
 def tai_mo_hinh(): return huan_luyen()
 
 ss = st.session_state
+
+def anh(than):
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">{than}</svg>'
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+
+AV_BOT = anh('<circle cx="22" cy="22" r="22" fill="#dbeafe"/><rect x="9" y="12" width="26" height="21" rx="10" fill="#2563eb"/><rect x="13" y="17" width="18" height="11" rx="5.5" fill="#0f172a"/><circle cx="18" cy="22.5" r="2.3" fill="#67e8f9"/><circle cx="26" cy="22.5" r="2.3" fill="#67e8f9"/><path d="M22 12V7" stroke="#2563eb" stroke-width="2.5"/><circle cx="22" cy="6" r="2.5" fill="#2563eb"/>')
+AV_BAN = anh('<circle cx="22" cy="22" r="22" fill="#7c5cf0"/><circle cx="22" cy="17" r="7" fill="#fff"/><path d="M9 36c2-13 24-13 26 0" fill="#fff"/>')
+
+def dinh_dang(nd, ban):
+    s = html.escape(nd)
+    if not ban:
+        s = re.sub(r"(?m)^(Công việc số \d+: .*)$", r"<b>\1</b>", s)
+        s = re.sub(r"(?m)^(\s*)(Hạn|Mức ưu tiên|Tình trạng):", r"\1<b>\2:</b>", s)
+        s = re.sub(r"(?m)^(\d\. )(Tạo deadline|Xem danh sách|Tra cứu deadline|Cập nhật|Đặt mức ưu tiên|Đánh dấu|Xóa công việc)", r"\1<b>\2</b>", s)
+        s = re.sub(r"(DeadlineBot|mã số|ĐÃ QUÁ HẠN|Mình có thể giúp bạn:)", r"<b>\1</b>", s)
+    return s.replace("\n", "<br>")
+
+def the_viec(r):
+    i, ten, ngay, gio, ut, xong = r
+    han = dt.datetime.fromisoformat(f"{ngay} {gio}")
+    if xong: tt, mau = "Đã hoàn thành", "#16a34a"
+    elif han < bay_gio(): tt, mau = "Quá hạn", "#dc2626"
+    else:
+        n = (han.date() - bay_gio().date()).days
+        tt, mau = ("Hôm nay" if n == 0 else f"Còn {n} ngày"), "#2563eb"
+    m = {"Cao": "#dc2626", "Trung bình": "#d97706", "Thấp": "#64748b"}[ut]
+    return (f'<div class="the" style="border-left-color:{m}"><div class="ten">{i}. {html.escape(ten)}</div>'
+            f'<div class="mo">Hạn <b>{gio}</b> ngày <b>{han:%d/%m/%Y}</b></div>'
+            f'<span class="nhan" style="background:{m}">Ưu tiên {ut.lower()}</span><span class="nhan" style="background:{mau}">{tt}</span></div>')
 
 def vao(user):
     ss.clear()
@@ -59,24 +103,21 @@ if c := st.chat_input("Nhập yêu cầu của bạn về công việc, deadline
     ss.chat += [("user", c), ("assistant", bot.tra_loi(c))]
 for vai, nd in ss.chat:
     ban = vai == "user"
-    st.markdown(
-        f'<div style="display:flex;justify-content:{"flex-end" if ban else "flex-start"};margin:10px 0">'
-        f'<div style="max-width:80%;padding:12px 16px;border-radius:16px;color:{"#fff" if ban else "#111"};background:{"#4f46e5" if ban else "#e9edf3"}">'
-        f'<b>{"Bạn" if ban else "DeadlineBot"}</b><br>{html.escape(nd).replace(chr(10), "<br>")}</div></div>',
-        unsafe_allow_html=True)
+    st.markdown(f'<div class="dong {"ban" if ban else ""}"><img class="av" src="{AV_BAN if ban else AV_BOT}" alt="{"Bạn" if ban else "DeadlineBot"}">'
+                f'<div class="tin">{dinh_dang(nd, ban)}</div></div>', unsafe_allow_html=True)
 with st.sidebar:
-    if st.button("Thoát tài khoản khách" if khach else "Đăng xuất"):
-        if khach: bot.chay("DELETE FROM viec WHERE chu=?", (ss.user,))
-        ss.clear()
-        st.rerun()
     st.header("Công việc của bạn")
     rows = bot.ds()
     if not rows: st.caption("Chưa có công việc nào.")
     for r in rows:
-        with st.container(border=True):
-            st.text(bot.hien([r]))
-            a, b = st.columns(2)
-            if not r[5] and a.button("Xong", key=f"x{r[0]}"):
-                bot.chay("UPDATE viec SET xong=1 WHERE id=?", (r[0],)); st.rerun()
-            if b.button("Xóa", key=f"d{r[0]}"):
-                bot.chay("DELETE FROM viec WHERE id=?", (r[0],)); st.rerun()
+        st.markdown(the_viec(r), unsafe_allow_html=True)
+        a, b = st.columns(2)
+        if not r[5] and a.button("Hoàn thành", key=f"x{r[0]}"):
+            bot.chay("UPDATE viec SET xong=1 WHERE id=?", (r[0],)); st.rerun()
+        if b.button("Xóa", key=f"d{r[0]}"):
+            bot.chay("DELETE FROM viec WHERE id=?", (r[0],)); st.rerun()
+    with st.container(key="thoat"):
+        if st.button("Thoát tài khoản khách" if khach else "Đăng xuất"):
+            if khach: bot.chay("DELETE FROM viec WHERE chu=?", (ss.user,))
+            ss.clear()
+            st.rerun()
