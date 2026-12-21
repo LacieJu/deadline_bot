@@ -2,6 +2,7 @@ import hashlib, os, re, sqlite3, datetime as dt
 from nlp import tach, bo_dau, bay_gio
 from train import huan_luyen
 from hoidap import HoiDap, DU_LIEU
+from dialogue import norm, query_info
 
 HUONG_DAN = """Mình có thể giúp bạn:
 1. Tạo deadline: cho mình biết tên việc, ngày hạn, giờ và mức ưu tiên (nếu có).
@@ -16,8 +17,11 @@ HELP = "Chào bạn! Mình là DeadlineBot, giúp bạn ghi nhớ và theo dõi 
 THU = ["thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật"]
 
 class Bot:
-    def __init__(self, db="deadline_v2.db", model=None, chu=""):
+    def __init__(self, db="deadline_v2.db", model=None, chu="", gemini=None):
         self.chu = chu
+        self.gemini = gemini
+        self.context = {}
+        self.last_engine = "ML + luật"
         self.db = sqlite3.connect(db, check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS viec(id INTEGER PRIMARY KEY AUTOINCREMENT, ten TEXT, ngay TEXT, gio TEXT, uu_tien TEXT, xong INTEGER DEFAULT 0, chu TEXT)")
         self.db.execute("CREATE TABLE IF NOT EXISTS tk(ten TEXT PRIMARY KEY, muoi BLOB, mk BLOB)")
@@ -95,7 +99,7 @@ class Bot:
 
     dang_cho = None   # (ý định, câu gốc) đang chờ người dùng bổ sung thông tin
 
-    def tra_loi(self, c):
+    def _tra_loi_cu(self, c):
         cho, self.dang_cho = self.dang_cho, None
         s = bo_dau(c).strip(" .!?")
         so = re.fullmatch(r"(?:(?:cong )?viec |ma |deadline )?(?:so )?#?(\d+)(?: nhe| nha| di)?", s)
@@ -138,27 +142,15 @@ class Bot:
             return "Mình đã ghi lại deadline mới cho bạn:\n\n" + self.hien(self.ds("so=(SELECT MAX(so) FROM viec WHERE chu=?)", (self.chu,)))
         if y in ("danh_sach", "xoa", "sua", "hoan_thanh", "uu_tien") and not self.ds():
             return "Hiện tại bạn chưa có công việc nào trong danh sách. Khi có deadline mới, bạn nhắn cho mình để ghi lại nhé."
-        if y != "them" and "id" not in e and re.search(r"uu tien|gap nhat|lam truoc|quan trong nhat|khan cap", s):
-            cho = self.ds("xong=0")
-            if not cho: return "Hiện tại bạn không có công việc nào đang chờ, nên chưa có việc gì cần ưu tiên."
-            hang = {"Cao": 0, "Trung bình": 1, "Thấp": 2}
-            cho.sort(key=lambda r: (hang[r[4]], r[2], r[3]))
-            gan = min(cho, key=lambda r: (r[2], r[3]))
-            tl = "Theo mức ưu tiên rồi đến hạn chót, bạn nên làm việc này trước:\n\n" + self.hien(cho[:1])
-            if gan[0] != cho[0][0]: tl += "\n\nBạn cũng lưu ý, công việc có hạn sớm nhất là:\n\n" + self.hien([gan])
-            if cho[1:]: tl += "\n\nCác việc tiếp theo theo thứ tự ưu tiên:\n\n" + self.hien(cho[1:])
-            return tl
-        if y == "danh_sach": 
-            cho = self.ds("xong=0")
-            xong = self.ds("xong=1")
-            tl = f"Bạn đang có {len(cho)} công việc cần làm:\n\n" + self.hien(cho) if cho else "Bạn không còn công việc nào đang chờ. Làm tốt lắm!"
-            return tl + (f"\n\nCác công việc đã hoàn thành:\n\n" + self.hien(xong) if xong else "")
-        if y == "tra_cuu":
-            if "id" in e: return self.hien(self.ds("so=?", (e["id"],)))
-            if "ngay" in e: return self.hien(self.ds("ngay=?", (e["ngay"],)))
-            bo = {"tim","tra","cuu","khi","nao","phai","nop","han","cua","la","bao","gio","xem","deadline","viec","giup","minh","kiem","den","ngay"}
-            tu = [w for w in s.split() if w not in bo]
-            return self.hien([r for r in self.ds() if tu and all(w in bo_dau(r[1]) for w in tu)])
+        if y == "uu_tien" and "id" not in e and "uu_tien" not in e and re.search(r"uu tien|gap nhat|lam truoc|quan trong nhat|khan cap", s):
+            return self.loc_viec({"status":"pending", "mode":"priority_first"})
+        if y in ("danh_sach", "tra_cuu"):
+            p = query_info(c, bay_gio(), self.context.get("last_query"))
+            if p is not None: return self.loc_viec(p)
+            if y == "danh_sach": return self.loc_viec({"status":"pending"})
+            if "id" in e: return self.loc_viec({"task_id":e["id"], "status":"all"})
+            if "ngay" in e: return self.loc_viec({"date":e["ngay"], "status":"pending"})
+            return "Bạn muốn tra cứu công việc nào hoặc ngày nào?"
         if y in ("xoa", "sua", "hoan_thanh", "uu_tien"):
             if "id" not in e:
                 self.dang_cho = (y, c)
@@ -179,4 +171,197 @@ class Bot:
                 return "Bạn muốn thay đổi điều gì ở công việc này: ngày, giờ, tên hay mức ưu tiên? Hãy nhắn lại kèm nội dung mới nhé."
             for k, v in moi.items(): self.chay(f"UPDATE viec SET {k}=? WHERE so=? AND chu=?", (v, i, self.chu))
             return ("Chúc mừng bạn đã hoàn thành công việc!\n\n" if y == "hoan_thanh" else "Mình đã cập nhật công việc cho bạn:\n\n") + self.hien(self.ds("so=?", (i,)))
-        return "Xin lỗi, mình chưa hiểu yêu cầu này hoặc nó nằm ngoài khả năng của mình.\n\n" + HUONG_DAN
+        return "Mình chưa hiểu yêu cầu này. Bạn thử nói rõ tên công việc hoặc thao tác muốn thực hiện nhé."
+
+    def ml_goi_y(self, c):
+        p = self.model.predict_proba([c])[0]
+        return {"intent": str(self.model.classes_[p.argmax()]), "confidence": round(float(p.max()), 3)}
+
+    def loc_viec(self, p):
+        """All reads are scoped to the signed-in user and use bound parameters."""
+        rows = self.ds()
+        now = bay_gio()
+        status = p.get("status") or ("all" if p.get("target") or p.get("task_id") else "pending")
+        if status == "pending": rows = [r for r in rows if not r[5]]
+        elif status == "done": rows = [r for r in rows if r[5]]
+        elif status == "overdue": rows = [r for r in rows if not r[5] and dt.datetime.fromisoformat(f"{r[2]} {r[3]}") < now]
+        elif status == "upcoming": rows = [r for r in rows if not r[5] and now <= dt.datetime.fromisoformat(f"{r[2]} {r[3]}") <= now + dt.timedelta(days=7)]
+        if p.get("task_id"): rows = [r for r in rows if r[0] == p["task_id"]]
+        if p.get("target"):
+            terms = set(re.findall(r"[a-z0-9]+", bo_dau(p["target"])))
+            rows = [r for r in rows if terms and terms <= set(re.findall(r"[a-z0-9]+", bo_dau(r[1])))]
+        start, end = p.get("start") or p.get("date"), p.get("end") or p.get("date")
+        if start: rows = [r for r in rows if r[2] >= start]
+        if end: rows = [r for r in rows if r[2] <= end]
+        if p.get("priority"): rows = [r for r in rows if r[4] == p["priority"]]
+        mode = p.get("mode")
+        if mode in ("priority_first", "priority_order"):
+            rows.sort(key=lambda r: ({"Cao":0,"Trung bình":1,"Thấp":2}.get(r[4],1), r[2], r[3]))
+        elif mode == "nearest": rows.sort(key=lambda r: (r[2],r[3]))
+        if mode in ("nearest","priority_first"): rows = rows[:1]
+        self.context["last_ids"] = [r[0] for r in rows[:30]]
+        self.context["last_query"] = {"status":status, "start":start or "", "end":end or ""}
+        label = {"pending":"cần làm","done":"đã hoàn thành","all":"trong danh sách","overdue":"quá hạn","upcoming":"sắp đến hạn (7 ngày tới)"}.get(status,"phù hợp")
+        if not rows:
+            if mode == "count": return f"Bạn có 0 công việc {label} phù hợp với yêu cầu này."
+            if mode == "yes_no": return f"Không, hiện không có công việc {label} phù hợp với yêu cầu này."
+            return f"Mình không tìm thấy công việc {label} phù hợp với yêu cầu này."
+        if mode == "count": return f"Bạn có {len(rows)} công việc {label} phù hợp với yêu cầu này."
+        if mode == "yes_no": return f"Có, bạn có {len(rows)} công việc {label}."
+        if mode == "nearest": return "Đây là công việc có hạn sớm nhất:\n\n" + self.hien(rows)
+        if mode == "priority_first": return "Bạn nên ưu tiên công việc này trước:\n\n" + self.hien(rows)
+        if mode == "priority_order": return "Các công việc theo thứ tự ưu tiên:\n\n" + self.hien(rows)
+        return f"Bạn có {len(rows)} công việc {label} phù hợp với yêu cầu:\n\n" + self.hien(rows)
+
+    def _valid_plan(self, p):
+        for k in ("date", "start", "end"):
+            if p.get(k):
+                try:
+                    if dt.date.fromisoformat(p[k]).isoformat() != p[k]: return False
+                except (ValueError,TypeError): return False
+        if p.get("start") and p.get("end") and p["start"] > p["end"]: return False
+        if p.get("time") and not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d",p["time"]): return False
+        return True
+
+    def _target(self, p, c):
+        rows = self.ds()
+        if p.get("task_id"):
+            # An explicit number or a uniquely referenced previous task must support the ID.
+            explicit = tach(c).get("id")
+            alone = re.fullmatch(r"\s*#?(\d+)\s*",c)
+            last = self.context.get("last_ids",[])
+            pending = self.context.get("pending") or {}
+            if (explicit is not None and explicit != p["task_id"]) or (alone and int(alone[1]) != p["task_id"]): return []
+            if (explicit == p["task_id"] or (alone and int(alone[1]) == p["task_id"])
+                    or last == [p["task_id"]] or pending.get("task_id") == p["task_id"]):
+                return [r for r in rows if r[0] == p["task_id"]]
+            # If the model supplied an unsupported code, only match a stated name.
+        if p.get("target"):
+            terms = set(re.findall(r"[a-z0-9]+",bo_dau(p["target"])))
+            # Do not select a name invented by the model. Current input or prior request must mention it.
+            origin = norm(c + " " + str((self.context.get("pending") or {}).get("target","")))
+            if terms and terms <= set(re.findall(r"[a-z0-9]+",origin)):
+                matches = [r for r in rows if terms <= set(re.findall(r"[a-z0-9]+",bo_dau(r[1])))]
+                return matches
+        if re.search(r"\b(?:viec do|cai do|no|viec nay|cai nay|viec ay)\b",norm(c)):
+            last = self.context.get("last_ids",[])
+            if len(last)==1: return [r for r in rows if r[0]==last[0]]
+        return []
+
+    def _execute_plan(self, p, c):
+        a = p["action"]
+        if not self._valid_plan(p): return "Ngày hoặc giờ chưa hợp lệ. Bạn nhập lại giúp mình nhé."
+        if a in ("tra_cuu","danh_sach","goi_y"):
+            self.context.pop("pending",None)
+            if a=="goi_y": p["mode"]=p.get("mode") or "priority_first"; p["status"]=p.get("status") or "pending"
+            return self.loc_viec(p)
+        if a in ("hoi_dap","hoi_lai"):
+            return p.get("reply") or "Bạn nói rõ hơn yêu cầu về deadline giúp mình nhé."
+        # Protect against unintended writes: user must express a change, or answer a pending question.
+        s=norm(c)
+        pending=self.context.get("pending") or {}
+        action_patterns = {
+            "them":r"\b(?:them|tao|ghi|luu|note|dat lich|nhac|can lam|can nop|phai nop|bo sung|can hoan thanh|minh co|toi co|tao co)\b",
+            "sua":r"\b(?:sua|doi|cap nhat|dieu chinh|doi han|doi ten|chuyen|lui|doi sang|gia han)\b|\bdoi\b",
+            "xoa":r"\b(?:xoa|huy|bo|go|loai bo|delete|khong can nua)\b",
+            "hoan_thanh":r"\b(?:hoan thanh|xong|done|da nop|tick)\b",
+            "uu_tien":r"\b(?:uu tien|gap|khan|nang|ha)\b"
+        }
+        if not (re.search(action_patterns[a],s) or pending.get("action")==a):
+            return "Bạn muốn xem thông tin hay thay đổi công việc? Bạn nói rõ giúp mình nhé."
+        if re.search(r"\b(?:dung|khong duoc|khong muon|chua muon|khong can)\s+(?:xoa|sua|doi|tao|them|hoan thanh|danh dau)\b",s):
+            return "Được rồi, mình sẽ không thay đổi công việc."
+        if a=="them":
+            name=p.get("name",""); date=p.get("date","")
+            if not name or not date:
+                self.context["pending"]={k:v for k,v in p.items() if v}
+                return "Bạn cho mình biết " + ("tên công việc" if not name else "ngày đến hạn") + " nhé."
+            self.chay("INSERT INTO viec(ten,ngay,gio,uu_tien,chu,so) VALUES(?,?,?,?,?,(SELECT COALESCE(MAX(so),0)+1 FROM viec WHERE chu=?))",(name,date,p.get("time") or "23:59",p.get("priority") or "Trung bình",self.chu,self.chu))
+            rows=self.ds("so=(SELECT MAX(so) FROM viec WHERE chu=?)",(self.chu,))
+            self.context.update(last_ids=[r[0] for r in rows]); self.context.pop("pending",None)
+            return "Mình đã ghi lại deadline mới:\n\n"+self.hien(rows)
+        rows=self._target(p,c)
+        if len(rows)!=1:
+            self.context["pending"]={k:v for k,v in p.items() if v and k!="task_id"}
+            if rows: self.context["last_ids"]=[r[0] for r in rows]
+            return "Bạn muốn thay đổi công việc nào? Hãy cho mình mã số hoặc tên chính xác." + ("\n\n"+self.hien(rows) if rows else "")
+        i=rows[0][0]
+        if a=="xoa":
+            # Confirm inferred deletion targets. Explicit ID commands retain existing behavior.
+            if tach(c).get("id")!=i and pending.get("action")!="xoa":
+                self.context["pending"]={"action":"xoa","task_id":i,"target":rows[0][1],"confirm":True}
+                return f"Bạn có muốn xóa công việc số {i}: {rows[0][1]} không? Nhắn 'đồng ý' hoặc 'hủy'."
+            self.xoa_viec(i); self.context.pop("pending",None); self.context["last_ids"]=[]
+            return f"Mình đã xóa công việc số {i}."
+        moi={"xong":1} if a=="hoan_thanh" else {}
+        if a=="sua":
+            moi={k:p[v] for k,v in {"ten":"name","ngay":"date","gio":"time","uu_tien":"priority"}.items() if p.get(v)}
+        if a=="uu_tien" and p.get("priority"): moi={"uu_tien":p["priority"]}
+        if not moi:
+            self.context["pending"]={"action":a,"task_id":i,"target":rows[0][1]}
+            return "Bạn muốn đổi ngày, giờ, tên hay mức ưu tiên của công việc này?"
+        for k,v in moi.items(): self.chay(f"UPDATE viec SET {k}=? WHERE so=? AND chu=?",(v,i,self.chu))
+        self.context.pop("pending",None); self.context["last_ids"]=[i]
+        return ("Mình đã đánh dấu hoàn thành!\n\n" if a=="hoan_thanh" else "Mình đã cập nhật công việc:\n\n")+self.hien(self.ds("so=?",(i,)))
+
+    def tra_loi(self, c, history=()):
+        self.last_engine="ML + luật"
+        s=norm(c); now=bay_gio()
+        if not s: return "Bạn nhập yêu cầu về deadline nhé."
+        if len(c)>1500: return "Bạn chia yêu cầu dài thành từng công việc giúp mình nhé."
+        pending=self.context.get("pending") or {}
+        if s in ("huy","thoi","khong","bo qua","khong can nua","khong dong y"):
+            self.context.pop("pending",None); self.dang_cho=None
+            return "Được rồi, mình đã bỏ qua yêu cầu đó."
+        if pending.get("confirm"):
+            self.context.pop("pending",None)
+            if s in ("dong y","ok","co","xac nhan","xoa di","xoa"):
+                i=pending["task_id"]
+                if any(r[1]==pending.get("target") for r in self.ds("so=?",(i,))):
+                    self.xoa_viec(i); self.context["last_ids"]=[]
+                    return f"Mình đã xóa công việc số {i}."
+                return "Công việc này không còn tồn tại."
+            pending = {}
+            # A new request cancels the confirmation; unrelated replies do not delete.
+        if re.search(r"\b(?:dung|khong duoc|khong muon|chua muon)\s+(?:xoa|sua|doi|tao|them|hoan thanh|danh dau)\b",s):
+            return "Được rồi, mình sẽ không thay đổi công việc."
+        if re.search(r"\b(?:va|roi|sau do)\s+(?:xoa|sua|them|tao|hoan thanh|danh dau|doi)\b",s) and re.search(r"\b(?:xoa|sua|them|tao|hoan thanh|danh dau|doi)\b",s.split(" va ")[0]):
+            return "Bạn nhắn từng yêu cầu một giúp mình để tránh thay đổi nhầm công việc nhé."
+        local=query_info(c,now,self.context.get("last_query"))
+        ml=self.ml_goi_y(c)
+        # Obvious local filters need not consume a Gemini call; complex requests go through LLM.
+        if local is not None and not local.get("target") and not re.search(r"\b(?:va|hoac|nhung|tru|ngoai)\b",s):
+            self.context.pop("pending",None); self.dang_cho=None
+            return self.loc_viec(local)
+        # Simple greetings are handled locally. Do not send credentials in prompts.
+        if s in ("hello","hi","xin chao","chao","alo","cam on","cam on ban","tam biet","bye"):
+            return self._tra_loi_cu(c)
+        if self.gemini and self.gemini.enabled:
+            plan=self.gemini.interpret(c,now,ml,history,self.context)
+            if plan is not None:
+                self.last_engine="ML + Gemini"
+                if local is not None and plan["action"] not in ("tra_cuu","danh_sach","goi_y","hoi_lai"):
+                    self.context.pop("pending",None)
+                    return self.loc_viec(local)
+                # Explicit local status/mode must not be diluted by LLM.
+                if local is not None and plan["action"] in ("tra_cuu","danh_sach","goi_y"):
+                    for k in ("status","mode","start","end","priority","task_id"):
+                        if local.get(k): plan[k]=local[k]
+                self.dang_cho=None
+                return self._execute_plan(plan,c)
+            self.last_engine="ML + luật (Gemini không khả dụng)"
+        if local is not None:
+            self.context.pop("pending",None); self.dang_cho=None
+            return self.loc_viec(local)
+        # If a Gemini clarification is pending and the API is offline, keep data unchanged.
+        if pending and re.match(r"(?:them|tao|sua|doi|xoa|hoan thanh|dat uu tien)\b",s):
+            self.context.pop("pending",None); self.dang_cho=None; pending={}
+        if pending:
+            return "Mình chưa thể tiếp tục yêu cầu trước. Bạn thử lại hoặc nhập đầy đủ lệnh, kèm tên/mã và thông tin mới nhé."
+        before={r[0]:r for r in self.ds()}
+        result=self._tra_loi_cu(c)
+        after={r[0]:r for r in self.ds()}
+        changed=[i for i,r in after.items() if before.get(i)!=r]
+        if before!=after:
+            self.context["last_ids"]=changed
+        return result

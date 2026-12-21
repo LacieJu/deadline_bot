@@ -1,9 +1,10 @@
-import base64, html, re, uuid
+import base64, html, re, uuid, os
 import datetime as dt
 import streamlit as st
 from bot import Bot, HELP
 from train import huan_luyen
 from nlp import bay_gio
+from llm import Gemini, DEFAULT_MODEL
 
 st.set_page_config(page_title="DeadlineBot", page_icon="⏰")
 st.markdown("""<style>
@@ -96,7 +97,23 @@ if "user" not in ss:
     st.stop()
 
 khach = ss.user.startswith("khach:")
-bot = Bot(model=tai_mo_hinh(), chu=ss.user)
+def cau_hinh(key, default=""):
+    try:
+        return str(st.secrets.get(key, os.getenv(key, default)))
+    except (FileNotFoundError, KeyError):
+        return os.getenv(key, default)
+
+gemini = Gemini(cau_hinh("GEMINI_API_KEY"), cau_hinh("GEMINI_MODEL", DEFAULT_MODEL))
+with st.sidebar:
+    if gemini.enabled:
+        dung_ai = st.checkbox("Hỗ trợ Gemini", value=True, key="gemini_enabled",
+                              help="Gửi câu lệnh và tối đa 6 tin nhắn gần nhất tới Gemini để hiểu ngữ cảnh.")
+        st.caption("Khi bật Gemini, nội dung chat liên quan có thể được gửi tới Google. Không nhập thông tin nhạy cảm.")
+    else:
+        dung_ai = False
+        st.caption("Chế độ ML + luật (chưa cấu hình Gemini).")
+bot = Bot(model=tai_mo_hinh(), chu=ss.user, gemini=gemini if dung_ai else None)
+bot.context = ss.get("context", {})
 loi_chao = "Xin chào, " + ("bạn đang dùng tài khoản khách" if khach else ss.user)
 st.markdown("""<style>
 .thanh {position:fixed;top:0;left:0;right:0;height:64px;z-index:999980;display:flex;align-items:center;gap:12px;padding:0 64px;
@@ -114,13 +131,22 @@ st.markdown(f'<div class="thanh"><img src="{AV_BOT}" alt=""><div><b>DeadlineBot<
 if "chat" not in ss: ss.chat = [("assistant", HELP)]
 if c := st.chat_input("Nhập yêu cầu của bạn về công việc, deadline..."):
     bot.dang_cho = ss.get("cho")
-    ss.chat += [("user", c), ("assistant", bot.tra_loi(c))]
+    with st.spinner("DeadlineBot đang xử lý..."):
+        phan_hoi = bot.tra_loi(c, history=ss.chat)
+    ss.chat += [("user", c), ("assistant", phan_hoi)]
     ss.cho = bot.dang_cho
+    ss.context = bot.context
+    ss.engine = bot.last_engine
+    ss.gemini_error = gemini.error
 for vai, nd in ss.chat:
     ban = vai == "user"
     st.markdown(f'<div class="dong {"ban" if ban else ""}"><img class="av" src="{AV_BAN if ban else AV_BOT}" alt="{"Bạn" if ban else "DeadlineBot"}">'
                 f'<div class="tin">{dinh_dang(nd, ban)}</div></div>', unsafe_allow_html=True)
 with st.sidebar:
+    if ss.get("engine"):
+        st.caption("Xử lý gần nhất: " + ss.engine)
+    if dung_ai and ss.get("gemini_error"):
+        st.caption("Gemini: " + ss.gemini_error + ". Đang dùng phương án dự phòng.")
     st.header("Công việc của bạn")
     rows = bot.ds()
     if not rows: st.caption("Chưa có công việc nào.")
@@ -128,9 +154,9 @@ with st.sidebar:
         st.markdown(the_viec(r), unsafe_allow_html=True)
         a, b = st.columns(2)
         if not r[5] and a.button("Hoàn thành", key=f"x{r[0]}"):
-            bot.xong_viec(r[0]); st.rerun()
+            bot.xong_viec(r[0]); ss.pop("context", None); ss.pop("cho", None); st.rerun()
         if b.button("Xóa", key=f"d{r[0]}"):
-            bot.xoa_viec(r[0]); st.rerun()
+            bot.xoa_viec(r[0]); ss.pop("context", None); ss.pop("cho", None); st.rerun()
     with st.container(key="thoat"):
         if st.button("Thoát tài khoản khách" if khach else "Đăng xuất"):
             if khach: bot.chay("DELETE FROM viec WHERE chu=?", (ss.user,))

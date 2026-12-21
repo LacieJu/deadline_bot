@@ -17,12 +17,12 @@ def tach(text, now=None):
         for m in re.finditer(p, s):
             if not any(m.start() < b and a < m.end() for a, b in spans):
                 spans.append(m.span()); return m
-    m = tim(r"(?:#|\b(?:so|ma|id|viec|deadline) (?:so )?)(\d+)\b(?![/:h])")
+    m = tim(r"(?:#|\b(?:so|ma|id|viec|deadline) (?:so )?)(\d+)\b(?!\s*(?:[/:h]|gio\b))")
     if m: r["id"] = int(m[1])
     m = tim(r"\b(?:(?:muc )?(?:do )?uu tien(?: (?:la|thanh|len|xuong))? |(?:la|len|xuong) )(cao|trung binh|thap|gap|khan)\b|\b(gap|khan)(?= lam\b| cap\b)(?: lam| cap)")
     if m: r["uu_tien"] = {"trung binh": "Trung bình", "thap": "Thấp"}.get(m[1] or m[2], "Cao")
     buoi_ngay = None
-    if m := tim(r"\b(?:(?:vao|luc|truoc) )*(?<!trong )\b(\d{1,2}) ?(?:h|:|gio\b)(\d{2})?( ruoi)?(?: (sang|trua|chieu|toi|dem)(?: (nay|mai))?)?"):
+    if m := tim(r"\b(?:(?:vao|luc|truoc) )*(?<!trong )\b(\d{1,2})\s*(?:h|:|gio\b)(?:\s*(\d{2})(?![\d/]))?( ruoi)?(?: (sang|trua|chieu|toi|dem)(?: (nay|mai))?)?"):
         h, ph, b = int(m[1]), int(m[2] or (30 if m[3] else 0)), m[4]
         if (b in ("chieu", "toi") and h < 12) or (b == "trua" and h < 5) or (b == "dem" and 6 <= h < 12): h += 12
         if b == "dem" and h == 12: h, ph = 23, 59
@@ -37,11 +37,13 @@ def tach(text, now=None):
         elif m := tim(r"\b(\d+) ngay nua\b"): day = now.date() + dt.timedelta(int(m[1]))
         elif m := tim(r"\b(hom nay|(?:sang|trua|chieu|toi|dem) nay|(?:ngay )?mai|ngay kia|mot)\b"):
             day = now.date() + dt.timedelta(0 if m[1].endswith(" nay") else 2 if m[1] in ("ngay kia", "mot") else 1)
-        elif m := tim(r"\b(?:thu ([2-7])|chu nhat)( tuan sau)?\b"):
-            wd = int(m[1]) - 2 if m[1] else 6
+        elif m := tim(r"\b(?:thu ([2-7]|hai|ba|tu|nam|sau|bay)|chu nhat)( tuan sau)?\b"):
+            wd = (int(m[1]) - 2 if m[1].isdigit() else {"hai":0, "ba":1, "tu":2, "nam":3, "sau":4, "bay":5}[m[1]]) if m[1] else 6
             if m[2]: day = now.date() + dt.timedelta(7 - now.weekday() + wd)
             else: day = now.date() + dt.timedelta((wd - now.weekday()) % 7)
-    except ValueError:
+        elif m := tim(r"\bcuoi tuan( sau| nay)?\b"):
+            day = now.date() + dt.timedelta((7 if m[1] == " sau" else 0) + 6 - now.weekday())
+    except (ValueError, OverflowError):
         r["loi"] = "Ngày không hợp lệ."
     day = day or buoi_ngay
     if day: r["ngay"] = day.isoformat()
