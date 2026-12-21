@@ -3,7 +3,7 @@ import streamlit as st
 from bot import Bot, HELP
 from train import huan_luyen
 
-st.set_page_config(page_title="Trợ lý Deadline", page_icon="⏰")
+st.set_page_config(page_title="DeadlineBot", page_icon="⏰")
 st.markdown("""<style>
 .dau {background:linear-gradient(135deg,#4f46e5,#06b6d4);color:#fff;border-radius:18px;padding:26px 24px;text-align:center;margin-bottom:18px}
 .dau h1 {color:#fff;font-size:2rem;margin:0;padding:0}
@@ -13,8 +13,8 @@ st.markdown("""<style>
 [data-testid="stFormSubmitButton"] button {background:#4f46e5;color:#fff;border:0}
 </style>""", unsafe_allow_html=True)
 
-def tieu_de(phu):
-    st.markdown(f'<div class="dau"><h1>Trợ lý Deadline</h1><p>{html.escape(phu)}</p></div>', unsafe_allow_html=True)
+def tieu_de(phu, slogan=""):
+    st.markdown(f'<div class="dau"><h1>DeadlineBot</h1><p>{html.escape(phu)}</p>' + (f'<p><i>{html.escape(slogan)}</i></p>' if slogan else '') + f'</div>', unsafe_allow_html=True)
 
 @st.cache_resource
 def tai_mo_hinh(): return huan_luyen()
@@ -27,7 +27,7 @@ def vao(user):
     st.rerun()
 
 if "user" not in ss:
-    tieu_de("Ghi nhớ mọi hạn nộp, chỉ bằng một tin nhắn")
+    tieu_de("Trợ lý quản lý công việc cá nhân", "Deadline để DeadlineBot nhớ, bạn chỉ việc làm")
     for tab, che_do in zip(st.tabs(["Đăng nhập", "Đăng ký"]), ["Đăng nhập", "Đăng ký"]):
         with tab, st.form(che_do):
             ten = st.text_input("Tên đăng nhập", key=f"ten{che_do}").strip().lower()
@@ -51,7 +51,7 @@ for vai, nd in ss.chat:
     st.markdown(
         f'<div style="display:flex;justify-content:{"flex-end" if ban else "flex-start"};margin:10px 0">'
         f'<div style="max-width:80%;padding:12px 16px;border-radius:16px;color:{"#fff" if ban else "#111"};background:{"#4f46e5" if ban else "#e9edf3"}">'
-        f'<b>{"Bạn" if ban else "Trợ lý"}</b><br>{html.escape(nd).replace(chr(10), "<br>")}</div></div>',
+        f'<b>{"Bạn" if ban else "DeadlineBot"}</b><br>{html.escape(nd).replace(chr(10), "<br>")}</div></div>',
         unsafe_allow_html=True)
 with st.sidebar:
     if st.button("Thoát tài khoản khách" if khach else "Đăng xuất"):

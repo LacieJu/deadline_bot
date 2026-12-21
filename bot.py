@@ -11,7 +11,7 @@ HUONG_DAN = """Mình có thể giúp bạn:
 6. Đánh dấu công việc đã hoàn thành.
 7. Xóa công việc không còn cần nữa.
 Khi sửa, xóa hoặc đánh dấu hoàn thành, bạn nhớ kèm mã số của công việc nhé."""
-HELP = "Chào bạn! Mình là Trợ lý Deadline, giúp bạn ghi nhớ và theo dõi các hạn công việc.\n\n" + HUONG_DAN + "\n\nHôm nay bạn muốn mình hỗ trợ việc gì?"
+HELP = "Chào bạn! Mình là DeadlineBot, giúp bạn ghi nhớ và theo dõi các hạn công việc.\n\n" + HUONG_DAN + "\n\nHôm nay bạn muốn mình hỗ trợ việc gì?"
 THU = ["thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật"]
 
 class Bot:
