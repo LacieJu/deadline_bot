@@ -5,12 +5,13 @@ from train import huan_luyen
 
 st.set_page_config(page_title="DeadlineBot", page_icon="⏰")
 st.markdown("""<style>
-.dau {position:relative;overflow:hidden;text-align:center;color:#fff;border-radius:24px;padding:40px 24px 34px;margin-bottom:20px;
+.dau {position:relative;overflow:hidden;text-align:center;color:#fff;border-radius:24px;padding:28px 20px 24px;margin-bottom:20px;
   background:radial-gradient(circle at 12% 15%,rgba(236,72,153,.55),transparent 42%),radial-gradient(circle at 90% 90%,rgba(34,211,238,.6),transparent 45%),linear-gradient(135deg,#1e1b4b,#4338ca 55%,#0e7490);
   border:1px solid rgba(255,255,255,.18);box-shadow:0 14px 36px rgba(67,56,202,.35)}
 .dau::before {content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.16) 1px,transparent 1.5px);background-size:18px 18px}
 .dau * {position:relative}
-.dau h1 {color:#fff;font-size:2.9rem;font-weight:800;letter-spacing:.5px;margin:0;padding:0;text-shadow:0 3px 14px rgba(0,0,0,.35)}
+.dau h1 a, .dau h1 span[data-testid="stHeaderActionElements"] {display:none}
+.dau h1 {color:#fff;font-size:2.3rem;font-weight:800;letter-spacing:.5px;margin:0;padding:0;text-shadow:0 3px 14px rgba(0,0,0,.35)}
 .dau p {margin:8px 0 0;font-size:1.08rem;opacity:.93}
 .dau p i {display:inline-block;margin-top:10px;padding:8px 20px;border-radius:999px;font-style:normal;font-size:.95rem;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3)}
 [data-testid="stForm"] {border-radius:16px;padding:22px}
@@ -32,6 +33,7 @@ def vao(user):
     st.rerun()
 
 if "user" not in ss:
+    st.markdown("<style>.block-container, [data-testid='stMainBlockContainer'] {max-width:520px}</style>", unsafe_allow_html=True)
     tieu_de("Trợ lý quản lý công việc cá nhân", "Deadline để DeadlineBot nhớ, bạn chỉ việc làm")
     for tab, che_do in zip(st.tabs(["Đăng nhập", "Đăng ký"]), ["Đăng nhập", "Đăng ký"]):
         with tab, st.form(che_do):
