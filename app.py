@@ -39,10 +39,14 @@ if "user" not in ss:
         with tab, st.form(che_do):
             ten = st.text_input("Tên đăng nhập", key=f"ten{che_do}").strip().lower()
             mk = st.text_input("Mật khẩu (ít nhất 6 ký tự)", type="password", key=f"mk{che_do}")
+            lai = st.text_input("Nhập lại mật khẩu", type="password", key="mk_lai") if che_do == "Đăng ký" else mk
             if st.form_submit_button(che_do):
-                b = Bot(model=tai_mo_hinh())
-                if (b.dang_ky if che_do == "Đăng ký" else b.dang_nhap)(ten, mk): vao(ten)
-                st.error("Tên đã có người dùng hoặc thông tin chưa hợp lệ." if che_do == "Đăng ký" else "Sai tên đăng nhập hoặc mật khẩu.")
+                if lai != mk:
+                    st.error("Hai mật khẩu chưa khớp, bạn nhập lại giúp mình nhé.")
+                else:
+                    b = Bot(model=tai_mo_hinh())
+                    if (b.dang_ky if che_do == "Đăng ký" else b.dang_nhap)(ten, mk): vao(ten)
+                    st.error("Tên đã có người dùng hoặc thông tin chưa hợp lệ." if che_do == "Đăng ký" else "Sai tên đăng nhập hoặc mật khẩu.")
     if st.button("Dùng thử với tài khoản khách"): vao("khach:" + uuid.uuid4().hex)
     st.caption("Tài khoản khách không cần đăng ký. Công việc sẽ không còn khi bạn thoát hoặc tải lại trang.")
     st.stop()
